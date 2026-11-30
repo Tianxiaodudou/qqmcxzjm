@@ -12,6 +12,7 @@ import uuid
 from typing import Any, Awaitable, Callable, TypeVar
 
 from qqmusic_api import Client
+from qqmusic_api.core.versioning import Platform
 from qqmusic_api.models.login import PhoneLoginEvents, QR, QRCodeLoginEvents, QRLoginType
 from qqmusic_api.models.request import Credential
 from qqmusic_api.modules.search import SearchType
@@ -461,6 +462,18 @@ class QQService(BlocksMixin):
             value = self._to_int(self._field(file_info, key, default=0))
             if value:
                 sizes[key.replace("size_", "")] = value
+        # size_new 是现代音质（臻品母带 / OGG 高品质 / OGG 无损…）的体积数组，
+        # 没有它就无法判断母带是否只下到了试听片段。
+        size_new = self._field(file_info, "size_new", default=[]) or []
+        if isinstance(size_new, (list, tuple)):
+            for name, index in (
+                ("master", 0), ("atmos_2", 1), ("atmos_51", 2), ("ogg_320", 3),
+                ("vinyl", 4), ("ogg_640", 5), ("atmos_71", 6), ("nac", 7), ("dts_x", 9),
+            ):
+                if index < len(size_new):
+                    value = self._to_int(size_new[index])
+                    if value:
+                        sizes[name] = value
         pay = self.pay_info(song)
         return {
             "songmid": str(self._field(song, "mid", "songmid")),
@@ -995,8 +1008,39 @@ class QQService(BlocksMixin):
         enum_cls = EncryptedSongFileType if kind == "encrypted" else SongFileType
         return getattr(enum_cls, type_name)
 
-    async def song_urls(self, infos: list[SongFileInfo], file_type: Any) -> Any:
-        return await self.call(lambda c: c.song.get_song_urls(file_info=infos, file_type=file_type))
+    async def song_urls(self, infos: list[SongFileInfo], file_type: Any, platform: Platform | None = None) -> Any:
+        if platform is None:
+            return await self.call(lambda c: c.song.get_song_urls(file_info=infos, file_type=file_type))
+        return await self.call(
+            lambda c: c.song.get_song_urls(file_info=infos, file_type=file_type, platform=platform)
+        )
+
+    @classmethod
+    def _no_permission_text(cls, detail: dict[str, Any]) -> str:
+        """vkey 判无权限时给出更贴近原因的一句话。
+
+        `pay_month=1` 表示这首歌需要绿钻：如果账号本身已经是绿钻还是失败，
+        多半是当前登录票据（qm_keyst）缺少播放权限，重新扫码登录即可恢复。
+        """
+        pay = (detail or {}).get("pay") or {}
+        try:
+            month = int(pay.get("pay_month") or 0)
+        except (TypeError, ValueError):
+            month = 0
+        if month == 1:
+            return (
+                "因账户权限无法播放（这首歌需要绿钻）。若账号已是绿钻，"
+                "请退出登录后重新扫码：旧的登录票据可能缺少播放权限"
+            )
+        return "因账户权限无法播放（该音质需要会员或购买该歌曲）"
+
+    @classmethod
+    def _pick_url_item(cls, response: Any, songmid: str) -> Any:
+        items = getattr(response, "data", None) or []
+        return next(
+            (i for i in items if str(getattr(i, "mid", "")) == songmid),
+            items[0] if items else None,
+        )
 
     async def song_url(self, songmid: str, quality: str = "") -> dict[str, Any]:
         """取指定音质的直链（预览与下载共用，不创建任务）。"""
@@ -1009,20 +1053,48 @@ class QQService(BlocksMixin):
             song_type=self._to_int(detail.get("song_type", 1), 1),
             media_mid=detail.get("media_mid") or None,
         )
-        response = await self.song_urls([info], file_type)
-        items = getattr(response, "data", None) or []
-        item = next(
-            (i for i in items if str(getattr(i, "mid", "")) == songmid),
-            items[0] if items else None,
-        )
+        web_retry = False
+        try:
+            response = await self.song_urls([info], file_type)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Android 通道取直链失败，改走 Web 通道：%s", security.sanitize_log(str(exc)))
+            response = await self.song_urls([info], file_type, platform=Platform.WEB)
+            web_retry = True
+        item = self._pick_url_item(response, songmid)
+        if not web_retry and (
+            item is None
+            or self._to_int(getattr(item, "result", -1), -1) != 0
+            or not str(getattr(item, "purl", "") or "")
+        ):
+            # Android 通道判无权限时，再用 Web 通道（纯 Cookie 鉴权）要一次：
+            # 绿钻会员的播放权限在 Web 票据下常常能正常拿到，两个通道互补。
+            retry = await self.song_urls([info], file_type, platform=Platform.WEB)
+            retry_item = self._pick_url_item(retry, songmid)
+            if (
+                retry_item is not None
+                and self._to_int(getattr(retry_item, "result", -1), -1) == 0
+                and str(getattr(retry_item, "purl", "") or "")
+            ):
+                response, item = retry, retry_item
         if item is None:
             raise errors.AppError("未获取到音频地址", code="no_url")
         purl = str(getattr(item, "purl", "") or "")
         result = self._to_int(getattr(item, "result", -1), -1)
-        if result != 0 or not purl:
-            raise errors.AppError("因账户权限无法播放（该音质需要会员或购买该歌曲）", code="no_permission")
-        host = await self.cdn_host()
         filename = str(getattr(item, "filename", "") or "")
+        if result != 0 or not purl:
+            raise errors.AppError(self._no_permission_text(detail), code="no_permission")
+        # QQ 对「账号没有该音质权限」的歌曲会回一条试听片段（文件名 / 直链尾部的文件名是
+        # RS02 或 O802 开头），result 却是 0，所以必须识别出来，否则会把 30 秒试听当成整首。
+        heads = [
+            filename.rsplit("/", 1)[-1][:4].upper(),
+            purl.rsplit("/", 1)[-1][:4].upper(),
+        ]
+        if ("RS02" in heads) or ("O802" in heads):
+            raise errors.AppError(
+                "该音质只返回试听片段（账户权限不足）。若是绿钻账号，请退出登录后重新扫码：旧的登录票据可能缺少播放权限",
+                code="preview_only",
+            )
+        host = await self.cdn_host()
         ekey = str(getattr(item, "ekey", "") or "")
         kind, _ = env.QUALITY_MAP.get(quality, ("plain", ""))
         name_part = filename.rsplit("/", 1)[-1]

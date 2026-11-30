@@ -274,6 +274,7 @@ class SongApi(ApiModule):
         file_info: list[SongFileInfo],
         file_type: BaseSongFileType = SongFileType.MP3_128,
         credential: Credential | None = None,
+        platform: Platform | None = None,
     ):
         """获取歌曲文件链接.
 
@@ -299,10 +300,10 @@ class SongApi(ApiModule):
             songmid.append(item.mid)
             final_file_type = item.file_type or file_type
 
+            # 老歌没有 media_mid 时，文件名就是「前缀 + 歌曲 mid + 后缀」；
+            # 以前这里把 mid 拼了两遍（M800<mid><mid>.mp3），vkey 会直接判成没有权限。
             filename.append(
-                f"{final_file_type.s}{item.mid}{item.mid}{final_file_type.e}"
-                if not item.media_mid
-                else f"{final_file_type.s}{item.media_mid}{final_file_type.e}",
+                f"{final_file_type.s}{item.media_mid or item.mid}{final_file_type.e}",
             )
             songtype.append(item.song_type or 0)
 
@@ -319,6 +320,7 @@ class SongApi(ApiModule):
             },
             response_model=GetSongUrlsResponse,
             credential=credential,
+            platform=platform,
         )
 
     def get_detail(self, value: int | str):

@@ -99,11 +99,11 @@ QUALITY_MAP = {
     "acc_192": ("plain", "ACC_192"),
 }
 
-# 音质 -> Song.file 中对应的大小字段（用于展示/预估）
+# 音质 -> Song.file 中对应的大小字段（用于预估体积 / 判断是否只下到试听片段）
 QUALITY_SIZE_KEYS = {
     "flac": "flac",
-    "master": "",
-    "ogg_320": "192ogg",
+    "master": "master",
+    "ogg_320": "ogg_320",
     "mp3_320": "320mp3",
     "mp3_128": "128mp3",
     "acc_192": "192aac",

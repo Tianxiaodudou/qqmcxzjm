@@ -463,16 +463,20 @@ class DownloadManager:
 
     @staticmethod
     def _paid_locked(detail: dict[str, Any]) -> bool:
-        """详情里的付费标记 + 未支付状态 → 失败原因判定为「需要先购买 / 开通会员」。"""
+        """「单曲 / 数字专辑要单独购买」才算付费：只有 绿钻(pay_month) 标记的不算。
+
+        以前用 pay_play/pay_down 判断，会把「绿钻可听」的歌曲误判成需要购买；
+        真正需要买的标志是价格 > 0 且未支付。
+        """
         pay = (detail or {}).get("pay") or {}
         if not isinstance(pay, dict):
             return False
         try:
             unpaid = int(pay.get("pay_status") or 0) == 0
-            needs_pay = int(pay.get("pay_play") or 0) == 1 or int(pay.get("pay_down") or 0) == 1
+            price = int(pay.get("price_track") or 0) + int(pay.get("price_album") or 0)
         except (TypeError, ValueError):
             return False
-        return bool(unpaid and needs_pay)
+        return bool(unpaid and price > 0)
 
     @staticmethod
     def _resource_missing(detail: dict[str, Any]) -> bool:
@@ -601,10 +605,17 @@ class DownloadManager:
                     int(resumed.get("expected") or 0),
                     part_path,
                 )
-                chosen = resumed
-                task.quality = str(resumed.get("quality") or "")
-                task.quality_label = env.quality_label(task.quality)
-                task.encrypted = bool(resumed.get("encrypted"))
+                expected_resumed = int(resumed.get("expected") or 0)
+                if expected_resumed and len(data) < int(expected_resumed * 0.9):
+                    # 上次只下到试听片段：丢掉续传现场，回到音质降级流程
+                    logger.info("续传文件偏小（%s < %s），改为重新选择音质", len(data), expected_resumed)
+                    self._drop_progress(work_dir)
+                    data, chosen = b"", None
+                else:
+                    chosen = resumed
+                    task.quality = str(resumed.get("quality") or "")
+                    task.quality_label = env.quality_label(task.quality)
+                    task.encrypted = bool(resumed.get("encrypted"))
             except TaskPaused:
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -652,13 +663,26 @@ class DownloadManager:
                     "ekey": str(resolved.get("ekey") or ""),
                     "ext": str(resolved.get("ext") or ""),
                     "encrypted": bool(resolved.get("encrypted")),
+                    "filename": str(resolved.get("filename") or ""),
                     "expected": expected,
                 },
             )
             audio = await self._fetch(task, url, expected, part_path)
             size = len(audio)
-            if expected and resolved.get("encrypted") and size < int(expected * 0.9):
-                # 文件明显偏小：账号只能拿到试听片段，降级重试
+            logger.info(
+                "音质 %s 下载完成 size=%s expected=%s filename=%s",
+                quality, size, expected, security.sanitize_log(str(resolved.get("filename") or "")),
+            )
+            # 试听片段判定：QQ 在「账号没有该音质权限」时会回一条 30 秒左右的试听，
+            # 直链 / 文件名的文件名部分以 RS02、O802 开头，result 却是 0；
+            # 体积也明显小于详情里的大小。
+            heads = [
+                str(resolved.get("filename") or "").rsplit("/", 1)[-1][:4].upper(),
+                str(resolved.get("url") or "").rsplit("/", 1)[-1][:4].upper(),
+            ]
+            trial = ("RS02" in heads) or ("O802" in heads)
+            if trial or (expected and size < int(expected * 0.9)):
+                # 账号只能拿到试听片段：换下一档音质，绝不把试听当成品
                 last_reason = "该音质仅返回试听片段"
                 last_code = errors.PREVIEW_ONLY
                 logger.info("音质 %s 为试听片段（%s < %s），降级", quality, size, expected)
@@ -672,9 +696,32 @@ class DownloadManager:
             break
 
         if chosen is None:
+            try:
+                pay_month = int(((detail or {}).get("pay") or {}).get("pay_month") or 0)
+            except (TypeError, ValueError):
+                pay_month = 0
+            # 绿钻歌曲全档位都判没权限、而账号本身是绿钻：先刷新一次登录票据再重试，
+            # 常见原因是旧的 qm_keyst 缺少播放权限（重新登录/刷新后即恢复）。
+            if (
+                last_code in (errors.NO_PERMISSION, errors.PREVIEW_ONLY)
+                and pay_month == 1
+                and not runtime.get("credential_refreshed")
+            ):
+                runtime["credential_refreshed"] = True
+                if await self._service.refresh():
+                    logger.info("绿钻歌曲无权限，已刷新登录票据，重试一次")
+                    task.set_stage("download", None, 0.0, "刷新登录票据后重试")
+                    self._save()
+                    return await self._stage_download(task, work_dir, target_dir, runtime)
+            if last_code in (errors.NO_PERMISSION, errors.PREVIEW_ONLY) and pay_month == 1:
+                # 刷新后仍失败：让用户重新扫码，旧票据可能确实没有播放权限
+                raise errors.DownloadFailure(
+                    last_code,
+                    "因账户权限无法下载（这首歌需要绿钻）。若账号已是绿钻，"
+                    "请退出登录后重新扫码：旧的登录票据可能缺少播放权限",
+                )
             if last_code == errors.NO_PERMISSION and self._paid_locked(detail):
-                # 详情里的付费标记说明真正原因是「尚未购买 / 会员等级不够」，
-                # 此时接口回的“音质不可用”会误导用户，直接用统一文案
+                # 详情里的价格标记说明真正原因是「单曲 / 数字专辑尚未购买」
                 raise errors.DownloadFailure(errors.PAID_REQUIRED)
             if last_code == errors.NO_PERMISSION and self._resource_missing(detail):
                 # 详情是空壳：QQ 对这首歌没有任何可用音源（付费数字专辑未购买 / 已下架）
@@ -906,6 +953,7 @@ class DownloadManager:
             raise errors.DownloadFailure(errors.DECRYPT_FAILED, str(exc)) from exc
         runtime.pop("audio", None)
         runtime["decrypted"] = bytes(result.get("audio") or b"")
+        self._reject_trial(runtime, task)
         real_ext = str(result.get("ext") or ext)
         if not real_ext.startswith("."):
             real_ext = "." + real_ext
@@ -916,6 +964,35 @@ class DownloadManager:
         task.set_stage("decrypt", DONE, 1.0, "")
         task.refresh_status()
         self._save()
+
+    @staticmethod
+    def _audio_duration(data: bytes) -> float:
+        """用内置 mutagen 读音频时长（秒）；读不出返回 0，不影响下载。"""
+        try:
+            import io
+
+            import mutagen  # noqa: PLC0415
+
+            audio = mutagen.File(io.BytesIO(data))
+            return float(getattr(getattr(audio, "info", None), "length", 0) or 0)
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def _reject_trial(self, runtime: dict[str, Any], task: DownloadTask) -> None:
+        """最后一道保险：成品时长明显短于歌曲时长 → 这是试听片段，不允许落盘。
+
+        QQ 在账号没有该音质权限时，会返回一条 30 秒左右的试听，文件名前缀是
+        RS02 / O802；前面已按文件名和体积拦过一次，这里按真实时长再兜一次，
+        避免把试听片段当成整首保存下来。
+        """
+        interval = int(((runtime.get("detail") or {}).get("interval") or 0))
+        duration = self._audio_duration(bytes(runtime.get("decrypted") or b""))
+        if interval and duration and duration < interval * 0.8:
+            raise errors.DownloadFailure(
+                errors.PREVIEW_ONLY,
+                "只拿到 %.0f 秒试听片段（全曲 %d 秒）：账户权限不足或登录票据缺少播放权限，"
+                "请退出登录后重新扫码再试" % (duration, interval),
+            )
 
     # ---------------- 阶段四：元数据合并（写出成品） ----------------
     async def _stage_merge(
