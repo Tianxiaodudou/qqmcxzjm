@@ -2,7 +2,11 @@
 
 > 本文件由 `tools/ci/release_notes.py` 依据 `manifest` 的 `changelog` 字段生成，**请勿手工编辑**；每个版本的发行说明与安装包见 [Releases](https://github.com/Tianxiaodudou/qqmcxzjm/releases)。
 
-当前版本：**v1.8.2**
+当前版本：**v1.8.3**
+
+## v1.8.3
+
+- ①升级发版工作流用到的 Actions，消除 GitHub 的 Node.js 20 弃用警告：actions/checkout v4→v7、actions/setup-python v5→v7、actions/upload-artifact v4→v7、softprops/action-gh-release v2→v3（全部为 Node 24 运行时）。
 
 ## v1.8.2
 
