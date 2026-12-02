@@ -323,6 +323,8 @@ function applyHomePanel() {
   const active = state.home.panel || '';
   const hub = $('#home-hub');
   if (hub) hub.classList.toggle('hidden', !!active);
+  const donate = $('#home-donate');
+  if (donate) donate.classList.toggle('hidden', !!active);
   const homeView = $('#view-home');
   if (homeView) homeView.classList.toggle('panel-open', !!active);
   $$('#view-home .home-panel').forEach((el) => {
@@ -4663,6 +4665,24 @@ function bindBulkControls({ container, songs, sel, allSel, invertBtn, downloadBt
   }
 }
 
+/* 首页捐赠卡片：点收款码放大到弹窗里看 */
+function bindDonate() {
+  const zoom = $('#modal-donate-qr');
+  const zoomImg = $('#donate-zoom-img');
+  const zoomTitle = $('#donate-zoom-title');
+  if (!zoom || !zoomImg) return;
+  $$('[data-donate-qr]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const source = btn.querySelector('img');
+      if (!source) return;
+      zoomImg.src = source.getAttribute('src') || '';
+      zoomImg.alt = source.getAttribute('alt') || '收款码';
+      if (zoomTitle) zoomTitle.textContent = btn.dataset.donateQr === 'ali' ? '支付宝收款码' : '微信收款码';
+      showModal('modal-donate-qr');
+    });
+  });
+}
+
 function bindModals() {
   $$('[data-close], .modal-close').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -4931,6 +4951,7 @@ async function init() {
   document.body.classList.add('ready');
   syncMobileShell();
   bindModals();
+  bindDonate();
   bindEvents();
   syncSectionHeads();
   loadQueue();

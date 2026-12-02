@@ -2,7 +2,13 @@
 
 > 本文件由 `tools/ci/release_notes.py` 依据 `manifest` 的 `changelog` 字段生成，**请勿手工编辑**；每个版本的发行说明与安装包见 [Releases](https://github.com/Tianxiaodudou/qqmcxzjm/releases)。
 
-当前版本：**v1.7.8**
+当前版本：**v1.8.0**
+
+## v1.8.0
+
+- ①首页所有板块下方新增「捐赠支持」卡片：微信 / 支付宝收款码，点开可放大，完全免费、完全自愿；桌面端文案与收款码左右排列，手机端自动改为上下排列。
+- ②收款码图片随应用内置（app/ui/images/donate-wx.png、donate-ali.png），离线可用、不依赖外链。
+- ③发版工作流新增仓库整理：每次发布后只保留最新的 Release、Tag 与 Actions 运行记录。
 
 ## v1.7.8
 

@@ -169,6 +169,33 @@
           <!-- 新增板块（首页信息流 / 排行榜 / 新碟上架 / 热门歌手 / 热搜榜 / 每日 30 首）
                的面板与入口卡片都由 app.js 按设置动态生成，这里只留挂载点 -->
           <div id="home-panels-extra"></div>
+
+          <!-- 捐赠卡片：放在首页所有板块下方，完全免费、完全自愿 -->
+          <section class="donate-card" id="home-donate" aria-labelledby="donate-title">
+            <div class="donate-head">
+              <span class="donate-heart" aria-hidden="true">❤</span>
+              <div class="donate-heading">
+                <h3 id="donate-title">捐赠支持</h3>
+                <p class="donate-sub">完全免费 · 完全自愿</p>
+              </div>
+            </div>
+            <div class="donate-body">
+              <div class="donate-copy">
+                <p>🌐 完全开源 · 源码在 <a class="link" href="https://github.com/Tianxiaodudou/qqmcxzjm" target="_blank" rel="noopener noreferrer">GitHub 仓库 ↗</a></p>
+                <p>☕ 好用就打赏杯奶茶钱，<b>自愿</b>，不解锁 / 不加速 / 不影响使用</p>
+              </div>
+              <div class="donate-qrs">
+                <button class="donate-qr" type="button" data-donate-qr="wx" aria-label="微信收款码，点击放大">
+                  <img src="images/donate-wx.png" alt="微信收款码" width="104" height="104" loading="lazy" />
+                  <span>微信</span>
+                </button>
+                <button class="donate-qr" type="button" data-donate-qr="ali" aria-label="支付宝收款码，点击放大">
+                  <img src="images/donate-ali.png" alt="支付宝收款码" width="104" height="104" loading="lazy" />
+                  <span>支付宝</span>
+                </button>
+              </div>
+            </div>
+          </section>
         </section>
 
         <!-- 搜索 -->
@@ -892,6 +919,20 @@
       <div class="modal-body">
         <p class="hint" id="version-hint">正在搜索其他版本…</p>
         <ul class="song-list" id="version-results"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 捐赠收款码放大 -->
+  <div class="modal hidden" id="modal-donate-qr">
+    <div class="modal-card donate-zoom-card" role="dialog" aria-modal="true" aria-labelledby="donate-zoom-title">
+      <header class="modal-head">
+        <h3 id="donate-zoom-title">收款码</h3>
+        <button class="icon-btn" data-close="modal-donate-qr" type="button" title="关闭">✕</button>
+      </header>
+      <div class="modal-body donate-zoom-body">
+        <img id="donate-zoom-img" src="" alt="收款码" />
+        <p class="muted">点任意处关闭 · 用微信 / 支付宝扫码</p>
       </div>
     </div>
   </div>
