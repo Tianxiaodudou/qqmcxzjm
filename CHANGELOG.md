@@ -2,7 +2,11 @@
 
 > 本文件由 `tools/ci/release_notes.py` 依据 `manifest` 的 `changelog` 字段生成，**请勿手工编辑**；每个版本的发行说明与安装包见 [Releases](https://github.com/Tianxiaodudou/qqmcxzjm/releases)。
 
-当前版本：**v1.8.0**
+当前版本：**v1.8.1**
+
+## v1.8.1
+
+- ①修复发版工作流里「只保留最新 Release / Tag / 运行记录」的清理步骤没拿到 GITHUB_TOKEN、实际没执行的问题；这一版发布后仓库只会留下最新的 Release、Tag 与运行记录。
 
 ## v1.8.0
 
