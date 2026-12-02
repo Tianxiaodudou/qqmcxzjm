@@ -2,7 +2,11 @@
 
 > 本文件由 `tools/ci/release_notes.py` 依据 `manifest` 的 `changelog` 字段生成，**请勿手工编辑**；每个版本的发行说明与安装包见 [Releases](https://github.com/Tianxiaodudou/qqmcxzjm/releases)。
 
-当前版本：**v1.8.1**
+当前版本：**v1.8.2**
+
+## v1.8.2
+
+- ①修复捐赠卡片收款码不显示：静态资源实际挂在 static/ 下，图片地址改为 static/images/donate-wx.png、static/images/donate-ali.png，并给图片加 ?v=版本号，升级后不会被旧缓存顶掉。
 
 ## v1.8.1
 
